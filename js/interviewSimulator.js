@@ -350,7 +350,7 @@ export default class InterviewSimulator {
     this._renderQuestion();
 
     if (this.planSource === 'bank') {
-      this._setHint('No se pudo personalizar la entrevista; usamos el banco de preguntas.');
+      this._setHint('La IA no está disponible en este momento (puede faltar saldo en la API). Usamos el banco local de preguntas.');
     }
   }
 
@@ -414,7 +414,7 @@ export default class InterviewSimulator {
     this._setInteractive(false);
     this._submitting = true;
 
-    this._setHint('Analizando tu respuesta…');
+    this._setHint('Revisando tu respuesta…');
 
     try {
       const feedback = await this._requestEvaluate(text);
@@ -1009,9 +1009,9 @@ export default class InterviewSimulator {
       return 'Este dominio no está autorizado para usar el evaluador.';
     }
     if (status === 500 || status === 502) {
-      return 'El evaluador no pudo analizar la respuesta. Inténtalo de nuevo.';
+      return 'El servicio de IA no pudo analizar la respuesta: puede estar sin saldo o temporalmente caído. Inténtalo más tarde.';
     }
-    return 'No se pudo analizar la respuesta. Revisa tu conexión e intenta de nuevo.';
+    return 'No se pudo analizar la respuesta. Revisa tu conexión e inténtalo de nuevo.';
   }
 
   _scoreLabel(score) {
@@ -1019,9 +1019,9 @@ export default class InterviewSimulator {
     const map = {
       5: 'Excelente',
       4: 'Muy bien',
-      3: 'Aceptable',
-      2: 'Necesitas preparar más',
-      1: 'En progreso',
+      3: 'Buen intento',
+      2: 'Puedes mejorar',
+      1: 'Sigue practicando',
       0: 'Sin evaluar'
     };
     return map[key] || map[0];

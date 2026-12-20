@@ -350,7 +350,7 @@ export default class InterviewSimulator {
     this._renderQuestion();
 
     if (this.planSource === 'bank') {
-      this._setHint('La IA no está disponible en este momento (puede faltar saldo en la API). Usamos el banco local de preguntas.');
+      this._setHint('La IA no está disponible (puede faltar saldo o renovación de la API key). Usamos el banco local de preguntas.');
     }
   }
 
@@ -1009,7 +1009,7 @@ export default class InterviewSimulator {
       return 'Este dominio no está autorizado para usar el evaluador.';
     }
     if (status === 500 || status === 502) {
-      return 'El servicio de IA no pudo analizar la respuesta: puede estar sin saldo o temporalmente caído. Inténtalo más tarde.';
+      return 'El servicio de IA no pudo analizar la respuesta: puede faltar saldo, la API key no estar renovada o el servicio estar caído. No es un problema de tu respuesta; inténtalo más tarde.';
     }
     return 'No se pudo analizar la respuesta. Revisa tu conexión e inténtalo de nuevo.';
   }

@@ -195,9 +195,9 @@ Códigos de error:
 - El banco local de 82 preguntas en `js/config.js` queda como respaldo si la
   generación falla; no se pierde la sesión.
 - La IA usa la cuenta de OpenAI del autor del proyecto. Si se agota el saldo
-  de la API o el servicio falla, la landing y la configuración lo advierten al
-  usuario: las preguntas salen del banco local y la evaluación en línea puede
-  no estar disponible temporalmente.
+  de la API, no se renueva la API key o el servicio falla, la landing y la
+  configuración muestran el aviso de demo académico: las preguntas salen del
+  banco local y la evaluación en línea puede no estar disponible temporalmente.
 - Las preguntas generadas tienen prohibido indagar en edad, estado civil,
   hijos, salud, religión, orientación sexual, nacionalidad o afiliación.
 - Diseño brutalista propio: 6 tokens de color, escala tipográfica compacta,

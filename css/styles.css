@@ -698,7 +698,8 @@ textarea.input { min-height: 150px; resize: vertical; line-height: 1.5; }
 
 .setup-status { margin: 10px 0 0; color: var(--acento); font-weight: 600; }
 
-.setup-note {
+.setup-note,
+.demo-note {
   margin: 12px 0 0;
   padding: 10px 14px;
   border: 2px dashed var(--tinta);
@@ -707,6 +708,8 @@ textarea.input { min-height: 150px; resize: vertical; line-height: 1.5; }
   line-height: 1.5;
   color: var(--muted);
 }
+
+.demo-note { margin-top: 24px; }
 .setup-advanced-body textarea.input { min-height: 72px; }
 
 .mode-field { min-width: 0; margin: 0; padding: 0; border: 0; }

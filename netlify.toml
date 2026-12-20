@@ -12,3 +12,9 @@
   from = "/api/feedback"
   to = "/.netlify/functions/feedback"
   status = 200
+
+# Ruta principal de la entrevista: plan, evaluación y informe
+[[redirects]]
+  from = "/api/interview"
+  to = "/.netlify/functions/interview"
+  status = 200

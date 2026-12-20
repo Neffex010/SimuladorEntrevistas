@@ -1,9 +1,16 @@
 // ---------- js/previewModal.js ----------
+const REPORT_LABELS = {
+  contratar: 'Contratar',
+  con_reservas: 'Con reservas',
+  no_contratar: 'No contratar'
+};
+
 export class PreviewModal {
-  constructor(containerElem, getRespuestas, datosAspirante) {
+  constructor(containerElem, getRespuestas, datosAspirante, getReport = null) {
     this.container = containerElem;
     this.getRespuestas = getRespuestas;
     this.d = datosAspirante;
+    this.getReport = getReport;
   }
 
   show() {
@@ -70,6 +77,46 @@ export class PreviewModal {
     }
     this.container.appendChild(stats);
 
+    // Evaluación general de la sesión (si el backend la generó)
+    const report = this.getReport ? this.getReport() : null;
+    if (report) {
+      const box = el('div', 'preview-report');
+
+      const head = el('div', 'preview-report-head');
+      const badge = el('span', 'report-reco');
+      badge.textContent = REPORT_LABELS[report.recomendacion] || 'Con reservas';
+      const score = el('span', 'report-score');
+      score.textContent = `${report.puntuacion}/100`;
+      head.append(badge, score);
+      box.appendChild(head);
+
+      if (report.resumen) {
+        const p = el('p', 'report-summary');
+        p.textContent = report.resumen;
+        box.appendChild(p);
+      }
+
+      const addReportList = (title, entries) => {
+        const items = Array.isArray(entries) ? entries : [];
+        if (!items.length) return;
+        const h4 = el('h4');
+        h4.textContent = title;
+        box.appendChild(h4);
+        const ul = el('ul');
+        items.forEach((text) => {
+          const li = el('li');
+          li.textContent = text;
+          ul.appendChild(li);
+        });
+        box.appendChild(ul);
+      };
+
+      addReportList('Fortalezas de la sesión', report.fortalezas);
+      addReportList('Qué practicar antes de la próxima', report.mejoras);
+
+      this.container.appendChild(box);
+    }
+
     const hr = el('hr');
     this.container.appendChild(hr);
 
@@ -81,7 +128,7 @@ export class PreviewModal {
 
       const summary = el('summary');
       const meta = el('span', 'preview-q-meta');
-      meta.textContent = `Pregunta ${i + 1} · ${item.etapa || 'General'}`;
+      meta.textContent = `Pregunta ${i + 1} · ${item.etapa || 'General'}${item.esRepregunta ? ' · Repregunta' : ''}`;
       const score = el('span', 'preview-score');
       const scoreNum = Number(item.score);
       score.textContent = `${item.score ?? '-'}/5`;
@@ -106,6 +153,13 @@ export class PreviewModal {
       body.appendChild(a);
 
       if (item.feedback && typeof item.feedback === 'object') {
+        const dims = item.feedback.dimensiones;
+        if (dims && typeof dims === 'object') {
+          const line = el('p', 'preview-dims');
+          line.textContent = `Relevancia ${dims.relevancia} · Estructura ${dims.estructura} · Evidencia ${dims.evidencia} · Comunicación ${dims.comunicacion} · Autoconocimiento ${dims.autoconocimiento}`;
+          body.appendChild(line);
+        }
+
         const addList = (title, entries) => {
           if (!Array.isArray(entries) || !entries.length) return;
           const heading = el('h4');
@@ -121,8 +175,8 @@ export class PreviewModal {
           body.appendChild(ul);
         };
 
-        addList('Lo que hiciste bien', item.feedback.fortalezas);
-        addList('Puedes mejorar', item.feedback.mejoras);
+        addList('Bien', item.feedback.fortalezas);
+        addList('A mejorar', item.feedback.mejoras);
 
         if (item.feedback.tip) {
           const tip = el('p');

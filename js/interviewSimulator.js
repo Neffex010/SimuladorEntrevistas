@@ -6,12 +6,22 @@ import { PreviewModal } from './previewModal.js';
 import {
   STAGE_LABELS,
   APP_SETTINGS,
+  LEVELS,
   PRACTICE_MODES,
   buildQueue,
   getRole,
   groupRolesBySector,
   questionsForRole
 } from './config.js';
+
+const REPORT_LABELS = {
+  contratar: 'Contratar',
+  con_reservas: 'Con reservas',
+  no_contratar: 'No contratar'
+};
+
+// Máximo de repreguntas por sesión (una por pregunta, nunca sobre otra repregunta).
+const MAX_FOLLOWUPS = 2;
 
 export default class InterviewSimulator {
   constructor() {
@@ -23,11 +33,17 @@ export default class InterviewSimulator {
     this.timePerQuestion = APP_SETTINGS.defaultTime;
     this.useVoice = APP_SETTINGS.useVoiceRecognition;
     this.modo = 'completa';
+    this.level = 'medio';
+    this.jobDescription = '';
 
     this.queue = [];
     this.index = 0;
     this.respuestas = [];
+    this.report = null;
+    this.repreguntasCount = 0;
     this.active = false;
+    this._starting = false;
+    this._submitting = false;
 
     this._cacheDOM();
 
@@ -39,7 +55,12 @@ export default class InterviewSimulator {
       }
     };
     this.timer = new Timer(this.ivw.timer, this.timePerQuestion, () => this._handleTimeout(), this.ivw.timerStatus);
-    this.preview = new PreviewModal(this.previewModal.content, () => this.respuestas, this.datosAspirante);
+    this.preview = new PreviewModal(
+      this.previewModal.content,
+      () => this.respuestas,
+      this.datosAspirante,
+      () => this.report
+    );
 
     this._bindEvents();
     this._fillSetup();
@@ -61,6 +82,9 @@ export default class InterviewSimulator {
       modes: Array.from(document.querySelectorAll('input[name="setupMode"]')),
       advancedHint: document.getElementById('setupAdvancedHint'),
       time: document.getElementById('setupTime'),
+      level: document.getElementById('setupLevel'),
+      job: document.getElementById('setupJob'),
+      status: document.getElementById('setupStatus'),
       voice: document.getElementById('setupVoice'),
       start: document.getElementById('btnStart'),
     };
@@ -86,6 +110,7 @@ export default class InterviewSimulator {
       fortalezas: document.getElementById('fbFortalezas'),
       mejoras: document.getElementById('fbMejoras'),
       tip: document.getElementById('fbTip'),
+      followup: document.getElementById('fbFollowup'),
       continue: document.getElementById('btnContinue'),
     };
     this.result = {
@@ -94,6 +119,7 @@ export default class InterviewSimulator {
       caption: document.getElementById('resultCaption'),
       stageResults: document.getElementById('stageResults'),
       recap: document.getElementById('resultRecap'),
+      reco: document.getElementById('resultReco'),
       preview: document.getElementById('btnPreview'),
       restart: document.getElementById('btnRestart'),
     };
@@ -112,6 +138,7 @@ export default class InterviewSimulator {
       input.addEventListener('change', () => this._syncSetupSummary());
     });
     this.setup.time.addEventListener('change', () => this._syncSetupSummary());
+    if (this.setup.level) this.setup.level.addEventListener('change', () => this._syncSetupSummary());
     this.setup.voice.addEventListener('change', () => this._syncSetupSummary());
 
     this.ivw.next.addEventListener('click', () => this._submitAnswer());
@@ -199,6 +226,18 @@ export default class InterviewSimulator {
     });
     timeSelect.value = APP_SETTINGS.defaultTime;
 
+    const levelSelect = this.setup.level;
+    if (levelSelect) {
+      levelSelect.innerHTML = '';
+      LEVELS.forEach((level) => {
+        const opt = document.createElement('option');
+        opt.value = level.id;
+        opt.textContent = level.label;
+        levelSelect.appendChild(opt);
+      });
+      levelSelect.value = 'medio';
+    }
+
     const voiceToggle = this.setup.voice;
     voiceToggle.checked = this.useVoice;
     if (!this.speech.supported) {
@@ -230,10 +269,12 @@ export default class InterviewSimulator {
     const rol = getRole(this.setup.role.value);
     const modo = this._getMode();
     const secs = this.setup.time.value;
+    const level = this.setup.level ? this.setup.level.value : 'medio';
+    const levelLabel = (LEVELS.find((entry) => entry.id === level) || LEVELS[1]).label;
 
     if (this.setup.summary) {
       const time = secs ? `${secs} s por pregunta` : 'tiempo por definir';
-      this.setup.summary.textContent = `${questionsForRole(rol, modo)} preguntas · 3 etapas · ${time}`;
+      this.setup.summary.textContent = `${questionsForRole(rol, modo)} preguntas · ${levelLabel} · ${time}`;
     }
 
     if (this.setup.advancedHint) {
@@ -258,20 +299,48 @@ export default class InterviewSimulator {
   }
 
   // ---------- Inicio de la entrevista ----------
-  startInterview() {
+  async startInterview() {
+    if (this._starting) return;
+
     this.rol = this.setup.role.value || 'general';
     this.timePerQuestion = Number(this.setup.time.value) || APP_SETTINGS.defaultTime;
     this.modo = this._getMode();
     this.useVoice = this.setup.voice.checked && this.speech.supported;
+    this.level = this.setup.level ? this.setup.level.value || 'medio' : 'medio';
+    this.jobDescription = this.setup.job ? (this.setup.job.value || '').trim() : '';
 
     this.timer.duration = this.timePerQuestion;
 
     const rol = getRole(this.rol);
-    this.queue = buildQueue(rol, this.modo);
+
+    this._starting = true;
+    this.setup.start.disabled = true;
+    this._setSetupStatus('Preparando la entrevista…');
+
+    let generated = null;
+    try {
+      generated = await this._requestPlan(rol);
+    } catch (err) {
+      console.warn('No se pudo generar el plan con IA:', err.message);
+    }
+
+    this.queue = generated && generated.length ? generated : buildQueue(rol, this.modo);
+    this.planSource = generated && generated.length ? 'ai' : 'bank';
     this.index = 0;
     this.respuestas = [];
+    this.report = null;
+    this.repreguntasCount = 0;
 
-    this.preview = new PreviewModal(this.previewModal.content, () => this.respuestas, this.datosAspirante);
+    this._starting = false;
+    this.setup.start.disabled = false;
+    this._setSetupStatus('');
+
+    this.preview = new PreviewModal(
+      this.previewModal.content,
+      () => this.respuestas,
+      this.datosAspirante,
+      () => this.report
+    );
 
     this.active = true;
 
@@ -279,6 +348,10 @@ export default class InterviewSimulator {
     this._show(this.ivw.box);
     this._setInteractive(true);
     this._renderQuestion();
+
+    if (this.planSource === 'bank') {
+      this._setHint('No se pudo personalizar la entrevista; usamos el banco de preguntas.');
+    }
   }
 
   // ---------- Preguntas ----------
@@ -294,7 +367,9 @@ export default class InterviewSimulator {
 
     const total = this.queue.length;
     const current = Math.min(this.index + 1, total);
-    this.ivw.progressLabel.textContent = `Pregunta ${current} de ${total}`;
+    this.ivw.progressLabel.textContent = item.esRepregunta
+      ? `Pregunta ${current} de ${total} · Repregunta`
+      : `Pregunta ${current} de ${total}`;
     this.ivw.progressFill.style.width = `${Math.round((current / total) * 100)}%`;
 
     this.ivw.answer.value = '';
@@ -326,8 +401,8 @@ export default class InterviewSimulator {
     });
   }
 
-  _submitAnswer() {
-    if (!this.active) return;
+  async _submitAnswer() {
+    if (!this.active || this._submitting) return;
     const text = this.ivw.answer.value.trim();
     if (!text) {
       this._setHint('Escribe tu respuesta o usa el botón "Hablar" para dictarla.');
@@ -337,31 +412,42 @@ export default class InterviewSimulator {
     this.speech.stopRecognition();
     this.timer.stop();
     this._setInteractive(false);
+    this._submitting = true;
 
     this._setHint('Analizando tu respuesta…');
 
-    this._fetchFeedback(text)
-      .then((feedback) => {
-        const item = this.queue[this.index];
-        this.respuestas.push({
-          modo: item.modo,
-          etapa: STAGE_LABELS[item.modo] || 'General',
-          pregunta: item.pregunta,
-          respuesta: text,
-          feedback,
-          score: feedback.score
-        });
-        this.index++;
+    try {
+      const feedback = await this._requestEvaluate(text);
+      const item = this.queue[this.index];
 
-        this._renderFeedback(feedback);
-      })
-      .catch((err) => {
-        console.error(err);
-        this._setHint('');
-        this._setInteractive(true);
-        this.timer.start();
-        this._showError(this._feedbackErrorMessage(err));
+      // Se calcula antes de tocar el estado: si algo falla, la pregunta sigue intacta.
+      const followup = this._planFollowup(item, feedback);
+      this._renderFeedback(feedback, Boolean(followup));
+
+      if (followup) {
+        this.queue.splice(this.index + 1, 0, followup);
+        this.repreguntasCount += 1;
+      }
+
+      this.respuestas.push({
+        modo: item.modo,
+        etapa: STAGE_LABELS[item.modo] || 'General',
+        pregunta: item.pregunta,
+        respuesta: text,
+        feedback,
+        score: feedback.score,
+        esRepregunta: Boolean(item.esRepregunta)
       });
+      this.index++;
+    } catch (err) {
+      console.error(err);
+      this._setHint('');
+      this._setInteractive(true);
+      this.timer.start();
+      this._showError(this._feedbackErrorMessage(err));
+    } finally {
+      this._submitting = false;
+    }
   }
 
   _handleTimeout() {
@@ -388,8 +474,11 @@ export default class InterviewSimulator {
   }
 
   // ---------- Feedback ----------
-  _renderFeedback(fb) {
+  _renderFeedback(fb, hasFollowup = false) {
     const f = fb && typeof fb === 'object' ? fb : { fortalezas: [], mejoras: [], tip: 'Respuesta registrada.', score: 3 };
+    const strengths = Array.isArray(f.fortalezas) ? f.fortalezas : [];
+    const improvements = Array.isArray(f.mejoras) ? f.mejoras : [];
+    const tip = typeof f.tip === 'string' ? f.tip.trim() : '';
 
     this.feedback.scoreNum.textContent = `${f.score ?? 3}/5`;
     this.feedback.scoreLabel.textContent = this._scoreLabel(f.score);
@@ -397,7 +486,7 @@ export default class InterviewSimulator {
 
     // Fortalezas
     this.feedback.fortalezas.innerHTML = '';
-    (f.fortalezas || []).forEach((t) => {
+    strengths.forEach((t) => {
       const li = document.createElement('li');
       li.textContent = t;
       this.feedback.fortalezas.appendChild(li);
@@ -405,7 +494,7 @@ export default class InterviewSimulator {
 
     // Mejoras
     this.feedback.mejoras.innerHTML = '';
-    (f.mejoras || []).forEach((t) => {
+    improvements.forEach((t) => {
       const li = document.createElement('li');
       li.textContent = t;
       this.feedback.mejoras.appendChild(li);
@@ -413,9 +502,25 @@ export default class InterviewSimulator {
 
     // Tip
     const tipP = document.createElement('p');
-    tipP.textContent = f.tip || '';
+    tipP.textContent = tip;
     this.feedback.tip.innerHTML = '';
     this.feedback.tip.appendChild(tipP);
+
+    // No mostrar bloques vacíos.
+    const strengthBlock = this.feedback.fortalezas.closest('.fb-block');
+    if (strengthBlock) strengthBlock.hidden = strengths.length === 0;
+    const improvementBlock = this.feedback.mejoras.closest('.fb-block');
+    if (improvementBlock) improvementBlock.hidden = improvements.length === 0;
+    const tipBlock = this.feedback.tip.closest('.fb-block');
+    if (tipBlock) tipBlock.hidden = !tip;
+
+    if (this.feedback.followup) {
+      const repregunta = hasFollowup && typeof f.repregunta === 'string' ? f.repregunta.trim() : '';
+      this.feedback.followup.textContent = repregunta
+        ? `A continuación, una repregunta: «${repregunta}»`
+        : '';
+      this.feedback.followup.hidden = !repregunta;
+    }
 
     this._show(this.feedback.box);
     this._setHint('');
@@ -463,6 +568,12 @@ export default class InterviewSimulator {
     this._hide(this.ivw.box, this.feedback.box);
     this._show(this.result.box);
 
+    this.report = null;
+    if (this.result.reco) {
+      this.result.reco.hidden = true;
+      this.result.reco.textContent = '';
+    }
+
     const scored = this.respuestas.filter((item) => typeof item.score === 'number');
     const avg = scored.length
       ? scored.reduce((acc, item) => acc + item.score, 0) / scored.length
@@ -476,6 +587,7 @@ export default class InterviewSimulator {
 
     this._renderStageResults();
     this._renderRecap();
+    this._loadReport();
   }
 
   _renderStageResults() {
@@ -650,40 +762,234 @@ export default class InterviewSimulator {
     this.respuestas = [];
     this.queue = [];
     this.index = 0;
+    this.report = null;
+    this.repreguntasCount = 0;
+    if (this.feedback.followup) this.feedback.followup.hidden = true;
     if (this.result.recap) this.result.recap.hidden = true;
+    if (this.result.reco) {
+      this.result.reco.hidden = true;
+      this.result.reco.textContent = '';
+    }
+    this._setSetupStatus('');
     this._showSetup();
     this._setInteractive(false);
   }
 
   // ---------- Backend ----------
-  async _fetchFeedback(answer) {
-    const item = this.queue[this.index];
-    const payload = {
-      answer,
-      question: item.pregunta
-    };
-
-    const urls = [APP_SETTINGS.apiPrimary, APP_SETTINGS.apiFallback].filter(Boolean);
+  async _post(payload) {
+    // En Netlify o local el backend vive en el mismo origen; en GitHub Pages
+    // solo existe el desplegado, así que se evita el 405 de la ruta relativa.
+    const host = window.location.hostname;
+    const sameOriginHosted =
+      host === 'localhost' || host === '127.0.0.1' || host.endsWith('.netlify.app');
+    const urls = (
+      sameOriginHosted
+        ? [APP_SETTINGS.apiFallback, APP_SETTINGS.apiPrimary]
+        : [APP_SETTINGS.apiPrimary, APP_SETTINGS.apiFallback]
+    ).filter(Boolean);
     let lastError = null;
 
     for (const url of urls) {
+      let resp;
       try {
-        const resp = await fetch(url, {
+        resp = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
-        if (!resp.ok) {
-          const error = new Error(`HTTP ${resp.status}`);
-          error.status = resp.status;
-          throw error;
-        }
-        return await resp.json();
       } catch (err) {
         lastError = err;
+        continue;
       }
+
+      if (resp.ok) {
+        // Un 200 con HTML (p. ej. página estática de GitHub Pages) no es un backend válido.
+        try {
+          return await resp.json();
+        } catch (err) {
+          lastError = err;
+          continue;
+        }
+      }
+
+      // Solo se prueba el siguiente origen si el endpoint no existe allí.
+      if (resp.status === 404 || resp.status === 405) {
+        lastError = new Error(`HTTP ${resp.status}`);
+        continue;
+      }
+
+      const error = new Error(`HTTP ${resp.status}`);
+      error.status = resp.status;
+      try {
+        const body = await resp.json();
+        error.code = body && body.code;
+      } catch {
+        error.code = null;
+      }
+      throw error;
     }
+
     throw lastError || new Error('Backend no disponible');
+  }
+
+  _requestPlan(rol) {
+    return this._post({
+      action: 'plan',
+      mode: this.modo,
+      level: this.level,
+      jobDescription: this.jobDescription,
+      role: { label: rol.label, desc: rol.desc, examples: rol.tecnicas }
+    }).then((data) => {
+      const questions = Array.isArray(data && data.questions) ? data.questions : [];
+      const queue = questions
+        .filter((q) => q && typeof q.text === 'string' && q.text.trim())
+        .map((q) => ({
+          modo: ['intro', 'tecnicas', 'blandas'].includes(q.phase) ? q.phase : 'tecnicas',
+          pregunta: q.text.trim().slice(0, 300)
+        }));
+
+      if (queue.length < 4) throw new Error('Plan incompleto');
+      return queue;
+    });
+  }
+
+  _requestEvaluate(answer) {
+    const item = this.queue[this.index];
+    const rol = getRole(this.rol);
+
+    return this._post({
+      action: 'evaluate',
+      answer,
+      question: item.pregunta,
+      phase: item.modo,
+      alreadyFollowedUp: Boolean(item.esRepregunta),
+      followupCount: this.repreguntasCount,
+      level: this.level,
+      jobDescription: this.jobDescription,
+      role: { label: rol.label, desc: rol.desc, examples: rol.tecnicas }
+    }).then((data) => this._normalizeFeedback(data));
+  }
+
+  // Decide si la evaluación da pie a una repregunta y la construye sin tocar el estado.
+  _planFollowup(item, feedback) {
+    if (!item || item.esRepregunta) return null;
+    if (this.repreguntasCount >= MAX_FOLLOWUPS) return null;
+
+    const text = feedback && typeof feedback.repregunta === 'string' ? feedback.repregunta.trim() : '';
+    if (!text) return null;
+
+    const key = (value) =>
+      String(value || '')
+        .toLowerCase()
+        .replace(/[¿?¡!.,;:\s]+/g, ' ')
+        .trim();
+
+    const followupKey = key(text);
+    if (!followupKey || followupKey === key(item.pregunta)) return null;
+    if (this.queue.some((entry) => key(entry.pregunta) === followupKey)) return null;
+
+    return { modo: item.modo, pregunta: text, esRepregunta: true };
+  }
+
+  _normalizeFeedback(data) {
+    const list = (value) =>
+      (Array.isArray(value) ? value : [])
+        .filter((entry) => typeof entry === 'string' && entry.trim())
+        .map((entry) => entry.trim().slice(0, 240))
+        .slice(0, 3);
+
+    const dimensions = (value) => {
+      const source = value && typeof value === 'object' ? value : {};
+      const clamp = (n) => Math.min(5, Math.max(1, Math.round(Number(n) || 3)));
+      return {
+        relevancia: clamp(source.relevancia),
+        estructura: clamp(source.estructura),
+        evidencia: clamp(source.evidencia),
+        comunicacion: clamp(source.comunicacion),
+        autoconocimiento: clamp(source.autoconocimiento)
+      };
+    };
+
+    const feedback = {
+      fortalezas: list(data && data.fortalezas),
+      mejoras: list(data && data.mejoras),
+      tip: data && typeof data.tip === 'string' ? data.tip.trim().slice(0, 300) : '',
+      repregunta:
+        data && typeof data.repregunta === 'string' ? data.repregunta.trim().slice(0, 200) : '',
+      score: Math.min(5, Math.max(1, Math.round(Number(data && data.score) || 3))),
+      dimensiones: dimensions(data && data.dimensiones),
+      recomendacion: ['avanzar', 'reforzar', 'repetir'].includes(data && data.recomendacion)
+        ? data.recomendacion
+        : 'reforzar'
+    };
+
+    if (!feedback.fortalezas.length && !feedback.mejoras.length) {
+      const error = new Error('Evaluación vacía');
+      error.code = 'empty_feedback';
+      throw error;
+    }
+
+    return feedback;
+  }
+
+  _normalizeReport(data) {
+    if (!data || typeof data !== 'object') return null;
+
+    const list = (value) =>
+      (Array.isArray(value) ? value : [])
+        .filter((entry) => typeof entry === 'string' && entry.trim())
+        .map((entry) => entry.trim().slice(0, 260))
+        .slice(0, 4);
+
+    const resumen = typeof data.resumen === 'string' ? data.resumen.trim().slice(0, 600) : '';
+    const fortalezas = list(data.fortalezas);
+    const mejoras = list(data.mejoras);
+
+    if (!resumen && !fortalezas.length && !mejoras.length) return null;
+
+    const rawScore = Math.round(Number(data.puntuacion));
+    const puntuacion = Number.isFinite(rawScore) ? Math.min(100, Math.max(0, rawScore)) : 50;
+
+    return {
+      resumen,
+      recomendacion: REPORT_LABELS[data.recomendacion] ? data.recomendacion : 'con_reservas',
+      puntuacion,
+      fortalezas,
+      mejoras
+    };
+  }
+
+  async _loadReport() {
+    if (!this.respuestas.length) return;
+
+    try {
+      const rol = getRole(this.rol);
+      const data = await this._post({
+        action: 'report',
+        mode: this.modo,
+        level: this.level,
+        jobDescription: this.jobDescription,
+        role: { label: rol.label, desc: rol.desc, examples: rol.tecnicas },
+        items: this.respuestas.map((item) => ({
+          phase: item.modo,
+          question: item.pregunta,
+          answer: item.respuesta,
+          score: item.score
+        }))
+      });
+
+      const report = this._normalizeReport(data);
+      if (!report) return;
+
+      this.report = report;
+
+      if (this.result.reco) {
+        this.result.reco.textContent = `Recomendación: ${REPORT_LABELS[report.recomendacion]} · ${report.puntuacion}/100`;
+        this.result.reco.hidden = false;
+      }
+    } catch (err) {
+      console.warn('No se pudo generar el informe general:', err.message);
+    }
   }
 
   // ---------- Utilidades ----------
@@ -698,6 +1004,12 @@ export default class InterviewSimulator {
     }
     if (status === 400 || status === 413) {
       return 'La respuesta es demasiado larga. Acórtala y vuelve a intentarlo.';
+    }
+    if (status === 403) {
+      return 'Este dominio no está autorizado para usar el evaluador.';
+    }
+    if (status === 500 || status === 502) {
+      return 'El evaluador no pudo analizar la respuesta. Inténtalo de nuevo.';
     }
     return 'No se pudo analizar la respuesta. Revisa tu conexión e intenta de nuevo.';
   }
@@ -732,6 +1044,13 @@ export default class InterviewSimulator {
 
   _setHint(msg) {
     if (this.ivw.hint) this.ivw.hint.textContent = msg || '';
+  }
+
+  _setSetupStatus(msg) {
+    const el = this.setup.status;
+    if (!el) return;
+    el.textContent = msg || '';
+    el.hidden = !msg;
   }
 
   _showError(msg) {

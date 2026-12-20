@@ -272,12 +272,19 @@ export const APP_SETTINGS = {
   storageKey: 'datosAspirante',
   timeOptions: [30, 45, 60, 90, 120],
   defaultTime: 60,
-  // URL del backend en Netlify (función serverless).
-  apiPrimary: 'https://simuladorentre.netlify.app/api/feedback',
-  // Fallback relativo: funciona cuando el sitio y la función viven en el mismo origen (Netlify).
-  apiFallback: '/api/feedback',
+  // Backend de la entrevista (plan, evaluación e informe).
+  // Se intenta primero el mismo origen y, si no existe, el sitio desplegado.
+  apiFallback: '/api/interview',
+  apiPrimary: 'https://simuladorentre.netlify.app/api/interview',
   useVoiceRecognition: true
 };
+
+// Niveles de exigencia para calibrar preguntas y evaluación.
+export const LEVELS = [
+  { id: 'junior', label: 'Junior', desc: 'Primer empleo o poca experiencia' },
+  { id: 'medio', label: 'Medio', desc: 'Experiencia con autonomía' },
+  { id: 'senior', label: 'Senior', desc: 'Experiencia amplia y liderazgo' }
+];
 
 // Devuelve el perfil solicitado o el perfil general como respaldo.
 export function getRole(roleId) {

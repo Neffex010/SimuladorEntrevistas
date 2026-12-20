@@ -47,7 +47,7 @@
         <div class="section-head">
           <span class="tag">Paso 1 · Configuración</span>
           <h2>Prepara la sesión</h2>
-          <p>Elige área y ritmo. El resto es opcional.</p>
+          <p>Elige área, ritmo y nivel. La IA arma la entrevista.</p>
         </div>
 
         <div class="option-grid">
@@ -80,7 +80,7 @@
 
         <details class="setup-advanced" id="setupAdvanced">
           <summary>
-            <span>Tiempo y dictado</span>
+            <span>Ajustes de la sesión</span>
             <span class="setup-advanced-hint" id="setupAdvancedHint"></span>
           </summary>
           <div class="option-grid setup-advanced-body">
@@ -89,7 +89,12 @@
               <select class="input" id="setupTime"></select>
             </div>
 
-            <div class="switch-row">
+            <div class="field">
+              <label for="setupLevel">Nivel</label>
+              <select class="input" id="setupLevel"></select>
+            </div>
+
+            <div class="switch-row field-wide">
               <div class="lbl">Dictar respuestas por voz
                 <small>Responde hablando en lugar de escribir.</small>
               </div>
@@ -98,10 +103,17 @@
                 <span class="track" aria-hidden="true"></span>
               </label>
             </div>
+
+            <div class="field field-wide">
+              <label for="setupJob">Descripción del puesto (opcional)</label>
+              <textarea class="input" id="setupJob" rows="2" maxlength="1200" placeholder="Pega la oferta o las responsabilidades clave…"></textarea>
+              <p class="field-hint">Hace que las preguntas y la evaluación sean más específicas.</p>
+            </div>
           </div>
         </details>
 
         <p class="setup-summary" id="setupSummary"></p>
+        <p class="field-hint setup-status" id="setupStatus" aria-live="polite" hidden></p>
 
         <div class="action-bar bare is-end">
           <button class="btn btn-accent" id="btnStart">Comenzar la práctica</button>
@@ -168,6 +180,8 @@
             <div id="fbTip"></div>
           </div>
 
+          <p class="fb-followup" id="fbFollowup" hidden></p>
+
           <div class="advance-row">
             <button class="btn btn-ink" id="btnContinue">Continuar</button>
           </div>
@@ -183,6 +197,7 @@
           <div class="score-hero" id="resultScore">—</div>
         </div>
         <p class="score-caption" id="resultCaption"></p>
+        <p class="result-reco" id="resultReco" hidden></p>
 
         <div class="stage-results" id="stageResults"></div>
 
